@@ -1,0 +1,13 @@
+phase,phase_step,episode_in_phase,success,steps,reward,peak_cm
+Example policy,52,1,1,52,12.599,7.38
+Example policy,103,2,1,51,12.573,7.45
+Example policy,157,3,1,54,12.608,7.37
+Example policy,210,4,1,53,12.614,7.42
+Example policy,263,5,1,53,12.591,7.36
+Example policy,316,6,1,53,12.606,7.47
+Example policy,368,7,1,52,12.566,7.41
+Example policy,423,8,1,55,12.606,7.3
+Example policy,480,9,1,57,12.661,7.37
+Example policy,534,10,1,54,12.591,7.29
+Example policy,589,11,1,55,12.624,7.36
+Example policy,642,12,1,53,12.584,7.39
