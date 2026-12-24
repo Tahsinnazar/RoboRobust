@@ -3,6 +3,7 @@ import numpy as np
 from robosuite.models.arenas import TableArena
 from robosuite.models.objects import CylinderObject
 from robosuite.utils.mjcf_utils import CustomMaterial, find_elements
+from robosuite.utils.random_utils import resolve_rng
 
 
 class WipeArena(TableArena):
@@ -33,9 +34,7 @@ class WipeArena(TableArena):
         two_clusters=False,
         rng=None,
     ):
-        if rng is None:
-            rng = np.random.default_rng()
-        self.rng = rng
+        self.rng = resolve_rng(rng)
         # Tactile table-specific features
         self.table_friction_std = table_friction_std
         self.line_width = line_width

@@ -59,3 +59,14 @@ def test_rejects_noninteger_seed():
     wrapped = GymWrapper(RandomizedEnv(False))
     with pytest.raises(TypeError, match="Seed must be an integer"):
         wrapped.reset(seed="123")
+    with pytest.raises(TypeError, match="Seed must be an integer"):
+        wrapped.reset(seed=True)
+
+
+def test_reset_seed_does_not_mutate_global_numpy_rng():
+    wrapped = GymWrapper(RandomizedEnv(False))
+    np.random.seed(2024)
+    expected = np.random.random(4)
+    np.random.seed(2024)
+    wrapped.reset(seed=77)
+    np.testing.assert_array_equal(np.random.random(4), expected)

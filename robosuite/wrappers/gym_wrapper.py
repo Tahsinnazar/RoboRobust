@@ -20,6 +20,7 @@ except ImportError:
         # Please check: https://github.com/openai/gym/releases/tag/0.26.0
         raise ImportError("Please ensure version of gym>=0.26.0 to use the GymWrapper.")
 
+from robosuite.utils.random_utils import resolve_rng
 from robosuite.wrappers import Wrapper
 
 
@@ -67,7 +68,8 @@ class GymWrapper(Wrapper, gym.Env):
 
         # Gym specific attributes
         self.env.spec = None
-        self._np_random = getattr(self.env, "rng", np.random.default_rng())
+        env_rng = getattr(self.env, "rng", None)
+        self._np_random = env_rng if env_rng is not None else resolve_rng()
 
         # set up observation and action spaces
         obs = self.env.reset()
@@ -130,8 +132,9 @@ class GymWrapper(Wrapper, gym.Env):
         Extends env reset method to return observation instead of normal OrderedDict and optionally resets seed
 
         Args:
-            seed (None or int): If provided, reseeds NumPy's global RNG and the wrapped
-                environment RNG in place before resetting. None continues the current stream.
+            seed (None or int): If provided, reseeds the wrapped environment RNG in place
+                before resetting. NumPy's global RNG is left untouched. None continues
+                the current stream.
             options (dict): Unused, present for compatibility with gym.
 
         Returns:
@@ -140,17 +143,19 @@ class GymWrapper(Wrapper, gym.Env):
                 - (dict) an empty dictionary, as part of the standard return format
         """
         if seed is not None:
-            if isinstance(seed, (int, np.integer)):
+            if isinstance(seed, (int, np.integer)) and not isinstance(seed, bool):
                 seed = int(seed)
-                np.random.seed(seed)
                 gym.Env.reset(self, seed=seed)
                 # Reseed in place so placement samplers keep using the environment RNG.
                 if hasattr(self.env, "reseed"):
                     self.env.reseed(seed)
-                else:
+                elif hasattr(self.env, "rng"):
                     rng = self.env.rng
                     rng.bit_generator.state = type(rng.bit_generator)(seed).state
-                self._np_random = self.env.rng
+                if hasattr(self.env, "rng"):
+                    self._np_random = self.env.rng
+                else:
+                    self._np_random = np.random.default_rng(seed)
             else:
                 raise TypeError("Seed must be an integer type!")
         ob_dict = self.env.reset()

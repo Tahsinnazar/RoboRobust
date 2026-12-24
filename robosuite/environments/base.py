@@ -13,6 +13,7 @@ from robosuite.renderers.base import load_renderer_config
 from robosuite.renderers.viewer import OpenCVViewer
 from robosuite.utils import SimulationError, XMLError
 from robosuite.utils.binding_utils import MjRenderContextOffscreen, MjSim
+from robosuite.utils.random_utils import seed_from_global_rng
 
 REGISTERED_ENVS = {}
 
@@ -150,7 +151,7 @@ class MujocoEnv(metaclass=EnvMeta):
         # Keep an internal seed even when the caller leaves seed=None. Drawing it from
         # NumPy's global RNG restores the documented np.random.seed(...) contract and
         # avoids unseeded OS entropy during construction-time object randomization.
-        self._rng_seed = int(np.random.randint(2**31)) if seed is None else int(seed)
+        self._rng_seed = seed_from_global_rng() if seed is None else int(seed)
         self.rng = np.random.default_rng(self._rng_seed)
         # Independent camera generators are created lazily and never share env.rng state.
         self._camera_rngs = {}
@@ -285,12 +286,22 @@ class MujocoEnv(metaclass=EnvMeta):
         # Setup sim time based on control frequency
         self.initialize_time(self.control_freq)
 
-    def reset(self):
+    def reset(self, seed=None):
         """
         Resets simulation.
+
+        Args:
+            seed (None or int): If provided, reseeds the environment and its derived
+                camera RNGs in place before resetting. Passing the same seed and using
+                the same reset mode reproduces the episode randomization across
+                processes. ``None`` continues the current RNG stream.
+
         Returns:
             OrderedDict: Environment observation space after reset occurs
         """
+        if seed is not None:
+            self.reseed(seed)
+
         # TODO(yukez): investigate black screen of death
         # Use hard reset if requested
 
@@ -750,7 +761,7 @@ class MujocoEnv(metaclass=EnvMeta):
         Args:
             seed (int): New seed for the environment and derived camera streams.
         """
-        if not isinstance(seed, (int, np.integer)):
+        if not isinstance(seed, (int, np.integer)) or isinstance(seed, bool):
             raise TypeError("Seed must be an integer type!")
         seed = int(seed)
         self.seed = seed

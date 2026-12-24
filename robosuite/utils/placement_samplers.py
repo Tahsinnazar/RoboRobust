@@ -5,6 +5,7 @@ import numpy as np
 
 from robosuite.models.objects import MujocoObject
 from robosuite.utils import RandomizationError
+from robosuite.utils.random_utils import resolve_rng
 from robosuite.utils.transform_utils import quat_multiply
 
 
@@ -38,9 +39,7 @@ class ObjectPositionSampler:
         z_offset=0.0,
         rng=None,
     ):
-        if rng is None:
-            rng = np.random.default_rng()
-        self.rng = rng
+        self.rng = resolve_rng(rng)
         # Setup attributes
         self.name = name
         if mujoco_objects is None:

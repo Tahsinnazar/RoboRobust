@@ -243,7 +243,9 @@ class Robot(object):
             ValueError: [Invalid noise type]
         """
         if rng is None:
-            rng = np.random.default_rng()
+            from robosuite.utils.random_utils import resolve_rng
+
+            rng = resolve_rng()
         init_qpos = np.array(self.init_qpos)
         if not deterministic:
             # Determine noise

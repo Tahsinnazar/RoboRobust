@@ -4,6 +4,7 @@ import numpy as np
 
 from robosuite.models.objects import CompositeObject
 from robosuite.utils.mjcf_utils import BLUE, CYAN, GREEN, RED, CustomMaterial, add_to_dict
+from robosuite.utils.random_utils import resolve_rng
 
 
 class HammerObject(CompositeObject):
@@ -40,7 +41,9 @@ class HammerObject(CompositeObject):
 
         rgba_claw (4-array or None): If specified, sets handle rgba values
 
-        rng (self.rng.RandomState): Random number generator to use for sampling. If None, will use self.rng.default_rng()
+        rng (None or np.random.Generator): Random number generator to use for sampling.
+            If None, a generator is created from NumPy's global RNG so ``np.random.seed(...)``
+            remains reproducible.
 
     Raises:
         ValueError: [Invalid handle shape]
@@ -62,9 +65,7 @@ class HammerObject(CompositeObject):
         rgba_claw=None,
         rng=None,
     ):
-        if rng is None:
-            rng = np.random.default_rng()
-        self.rng = rng
+        self.rng = resolve_rng(rng)
         # Set name
         self._name = name
 

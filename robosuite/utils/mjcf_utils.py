@@ -487,7 +487,9 @@ def get_size(size, size_max, size_min, default_max, default_min, rng=None):
         ValueError: [Inconsistent array sizes]
     """
     if rng is None:
-        rng = np.random.default_rng(int(np.random.randint(2**31)))
+        from robosuite.utils.random_utils import resolve_rng
+
+        rng = resolve_rng()
     if len(default_max) != len(default_min):
         raise ValueError(
             "default_max = {} and default_min = {}".format(str(default_max), str(default_min))
