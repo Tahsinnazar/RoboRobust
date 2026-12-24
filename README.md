@@ -386,4 +386,4 @@ Please cite [**robosuite**](https://robosuite.ai) if you use this framework in y
 }
 ```
 
-**License:** MIT License, Copyright (c) 2022 Stanford Vision and Learning Lab and UT Robot Perception and Learning Lab. The upstream `LICENSE` file is unchanged and also contains the notice for the partial DeepMind MuJoCo implementation (Apache License 2.0). The research extension by Muhammad Tahseen Nazar is distributed under the same MIT License.
+**License:** MIT License, Copyright (c) 2022 Stanford Vision and Learning Lab and UT Robot Perception and Learning Lab. The upstream `LICENSE` file is unchanged and also contains the notice for the partial DeepMind MuJoCo implementation (Apache License 2.0). The RoboRobust repository's initial MIT license notice (Copyright (c) 2026 TAHSIN) is preserved in `LICENSE-ROBOROBUST`; `LICENSE` remains the unchanged upstream robosuite license. The research extension by Muhammad Tahseen Nazar is distributed under the same MIT License.
