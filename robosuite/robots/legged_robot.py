@@ -78,7 +78,10 @@ class LeggedRobot(MobileRobot):
         low = self.sim.model.actuator_ctrlrange[self._ref_actuators_indexes_dict[self.legs], 0]
         high = self.sim.model.actuator_ctrlrange[self._ref_actuators_indexes_dict[self.legs], 1]
 
-        self.part_controller_config[self.legs]["actuator_range"] = (low, high)
+        self.part_controller_config[self.legs]["actuator_range"] = (
+            np.array(low, copy=True),
+            np.array(high, copy=True),
+        )
 
     def _load_controller(self):
         """

@@ -1184,9 +1184,28 @@ class MjSim:
         self.data.qvel[:] = state.qvel
 
     def free(self):
-        # clean up here to prevent memory leaks
-        del self._render_context_offscreen
-        del self.data
-        del self.model
-        del self
+        # Drop every native MuJoCo / renderer reference before the next model compile.
+        render_context = getattr(self, "_render_context_offscreen", None)
+        self._render_context_offscreen = None
+        if render_context is not None:
+            try:
+                render_context.con.free()
+            except Exception:
+                pass
+            try:
+                render_context.gl_ctx.free()
+            except Exception:
+                pass
+            del render_context
+        data = getattr(self, "data", None)
+        model = getattr(self, "model", None)
+        self.data = None
+        self.model = None
+        if data is not None:
+            if hasattr(data, "_data"):
+                data._data = None
+            if hasattr(data, "_model"):
+                data._model = None
+        if model is not None and hasattr(model, "_model"):
+            model._model = None
         gc.collect()

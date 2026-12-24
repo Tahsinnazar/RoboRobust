@@ -116,7 +116,8 @@ class RobotEnv(MujocoEnv):
 
         robot_configs (list of dict): Per-robot configurations set from any subclass initializers.
 
-        seed (int): environment seed. Default is None, where environment is unseeded, ie. random
+        seed (int): explicit seed for the environment's random number generator. Default is None,
+            in which case the seed is drawn from NumPy's global RNG.
 
     Raises:
         ValueError: [Camera obs require offscreen renderer]
@@ -626,3 +627,51 @@ class RobotEnv(MujocoEnv):
             robots (str or list of str): Inputted requested robots at the task-level environment
         """
         raise NotImplementedError
+
+    def set_camera_corruption(
+        self,
+        corruptions=None,
+        severity=3,
+        temporal=True,
+        persistent_occlusion=False,
+        cameras=None,
+    ):
+        """
+        Attach or clear camera image corrupters on RGB observables.
+
+        Corruption is disabled by default so existing camera observations stay unchanged.
+        Each camera uses an independent RNG derived from the environment seed.
+
+        Args:
+            corruptions (None or str or sequence of str): Named corruptions from
+                ``robosuite.utils.image_corruptions.SUPPORTED_CORRUPTIONS``.
+                ``None`` restores the default uncorrupted camera stream.
+            severity (int): Shared severity in ``{1, 2, 3, 4, 5}``.
+            temporal (bool): Keep scene-level corruption parameters fixed until reset.
+            persistent_occlusion (bool): Keep occlusion patches fixed until reset.
+            cameras (None or sequence of str): Camera names or ``*_image`` observable names.
+                Defaults to every camera currently providing RGB observations.
+        """
+        from robosuite.utils.image_corruptions import create_image_corrupter
+
+        if not self.use_camera_obs:
+            return
+
+        selected = None if cameras is None else set(cameras)
+        for cam_name in self.camera_names:
+            obs_name = "{}_image".format(cam_name)
+            if selected is not None and cam_name not in selected and obs_name not in selected:
+                continue
+            if obs_name not in self._observables:
+                continue
+            if not corruptions:
+                self.modify_observable(obs_name, "corrupter", None)
+                continue
+            corrupter = create_image_corrupter(
+                corruptions=corruptions,
+                severity=severity,
+                rng=self.get_camera_rng(cam_name),
+                temporal=temporal,
+                persistent_occlusion=persistent_occlusion,
+            )
+            self.modify_observable(obs_name, "corrupter", corrupter)

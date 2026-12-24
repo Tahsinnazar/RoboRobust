@@ -90,7 +90,10 @@ class MobileRobot(Robot):
         low = self.sim.model.actuator_ctrlrange[self._ref_actuators_indexes_dict[self.base], 0]
         high = self.sim.model.actuator_ctrlrange[self._ref_actuators_indexes_dict[self.base], 1]
 
-        self.part_controller_config[self.base]["actuator_range"] = (low, high)
+        self.part_controller_config[self.base]["actuator_range"] = (
+            np.array(low, copy=True),
+            np.array(high, copy=True),
+        )
 
     def _load_torso_controller(self):
         """
@@ -137,7 +140,10 @@ class MobileRobot(Robot):
         low = self.sim.model.actuator_ctrlrange[self._ref_actuators_indexes_dict[self.torso], 0]
         high = self.sim.model.actuator_ctrlrange[self._ref_actuators_indexes_dict[self.torso], 1]
 
-        self.part_controller_config[self.torso]["actuator_range"] = (low, high)
+        self.part_controller_config[self.torso]["actuator_range"] = (
+            np.array(low, copy=True),
+            np.array(high, copy=True),
+        )
 
     def _load_head_controller(self):
         """
@@ -183,7 +189,10 @@ class MobileRobot(Robot):
         low = self.sim.model.actuator_ctrlrange[self._ref_actuators_indexes_dict[self.head], 0]
         high = self.sim.model.actuator_ctrlrange[self._ref_actuators_indexes_dict[self.head], 1]
 
-        self.part_controller_config[self.head]["actuator_range"] = (low, high)
+        self.part_controller_config[self.head]["actuator_range"] = (
+            np.array(low, copy=True),
+            np.array(high, copy=True),
+        )
 
     def load_model(self):
         """

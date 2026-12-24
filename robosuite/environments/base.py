@@ -1,3 +1,4 @@
+import gc
 import os
 import xml.etree.ElementTree as ET
 from collections import OrderedDict
@@ -86,7 +87,11 @@ class MujocoEnv(metaclass=EnvMeta):
             else, initialize these components in the first call to reset()
         renderer (str): string for the renderer to use
         renderer_config (dict): dictionary for the renderer configurations
-        seed (int): environment seed. Default is None, where environment is unseeded, ie. random
+        seed (int): explicit seed for the environment's random number generator, which controls
+            construction-time randomization (e.g. object sizes and initial placements), initialization
+            noise, and randomization at reset. Default is None, in which case the seed is drawn from
+            NumPy's global RNG, so calling np.random.seed(...) before make() makes environment creation
+            reproducible across processes.
     Raises:
         ValueError: [Invalid renderer selection]
     """
@@ -142,7 +147,13 @@ class MujocoEnv(metaclass=EnvMeta):
         self.renderer_config = renderer_config
 
         self.seed = seed
-        self.rng = np.random.default_rng(seed)
+        # Keep an internal seed even when the caller leaves seed=None. Drawing it from
+        # NumPy's global RNG restores the documented np.random.seed(...) contract and
+        # avoids unseeded OS entropy during construction-time object randomization.
+        self._rng_seed = int(np.random.randint(2**31)) if seed is None else int(seed)
+        self.rng = np.random.default_rng(self._rng_seed)
+        # Independent camera generators are created lazily and never share env.rng state.
+        self._camera_rngs = {}
 
         self._ep_meta = {}
 
@@ -288,9 +299,17 @@ class MujocoEnv(metaclass=EnvMeta):
             self._destroy_viewer()
 
         if (self.sim is None) or (self.hard_reset and not self.deterministic_reset):
-            if self.renderer == "mujoco":
-                self._destroy_viewer()
+            # Always release the previous MjSim before compiling a new model. The default
+            # renderer is mjviewer even in headless mode, and robots keep references to the
+            # old sim, so skipping this path leaked native MuJoCo allocations on Windows.
+            if self.sim is not None:
+                if self.renderer == "mujoco":
+                    self._destroy_viewer()
+                self._release_sim_references()
                 self._destroy_sim()
+                # Drop compiled robot models before rebuilding so native allocations
+                # from the previous episode are released prior to the next compile.
+                self._release_robot_models()
             self._load_model()
             self._initialize_sim()
         # Else, we only reset the sim internally
@@ -660,6 +679,10 @@ class MujocoEnv(metaclass=EnvMeta):
 
         self.close()
 
+        # close() drops compiled robot models to release native memory. Rebuild them
+        # before the deterministic XML reload so robot helpers keep a valid MjModel.
+        self._restore_robot_models()
+
         # Since we are reloading from an xml_string, we are deterministically resetting
         self.deterministic_reset = True
 
@@ -717,6 +740,49 @@ class MujocoEnv(metaclass=EnvMeta):
         )
         self._observables[observable.name] = observable
 
+    def reseed(self, seed):
+        """
+        Reseed the environment and camera RNGs in place.
+
+        Placement samplers and other objects retain references to ``self.rng``, so the
+        existing BitGenerator is reseeded rather than replaced.
+
+        Args:
+            seed (int): New seed for the environment and derived camera streams.
+        """
+        if not isinstance(seed, (int, np.integer)):
+            raise TypeError("Seed must be an integer type!")
+        seed = int(seed)
+        self.seed = seed
+        self._rng_seed = seed
+        self.rng.bit_generator.state = type(self.rng.bit_generator)(seed).state
+        for camera_name, camera_rng in self._camera_rngs.items():
+            fresh = self._make_camera_rng(camera_name, seed)
+            camera_rng.bit_generator.state = fresh.bit_generator.state
+        for observable in self._observables.values():
+            if hasattr(observable._corrupter, "reset"):
+                observable._corrupter.reset()
+
+    def _make_camera_rng(self, camera_name, seed=None):
+        """Create a camera RNG from a stable name hash so processes agree without PYTHONHASHSEED."""
+        seed = self._rng_seed if seed is None else int(seed)
+        name_id = 2166136261
+        for byte in str(camera_name).encode("utf-8"):
+            name_id ^= byte
+            name_id = (name_id * 16777619) & 0xFFFFFFFF
+        return np.random.default_rng(np.random.SeedSequence([int(seed), int(name_id)]))
+
+    def get_camera_rng(self, camera_name):
+        """
+        Return the independent RNG for ``camera_name``, creating it on first use.
+
+        Camera streams are derived from the environment seed and camera name, so they
+        stay reproducible without consuming draws from ``self.rng``.
+        """
+        if camera_name not in self._camera_rngs:
+            self._camera_rngs[camera_name] = self._make_camera_rng(camera_name)
+        return self._camera_rngs[camera_name]
+
     def modify_observable(self, observable_name, attribute, modifier):
         """
         Modifies observable with associated name @observable_name, replacing the given @attribute with @modifier.
@@ -773,6 +839,79 @@ class MujocoEnv(metaclass=EnvMeta):
             self.viewer.close()  # change this to viewer.finish()?
             self.viewer = None
 
+    def _copy_numpy_views(self, value, seen=None):
+        """
+        Replace NumPy views with owned copies.
+
+        MuJoCo 3 returns views into mjModel / mjData buffers. If those views survive
+        ``sim.free()``, the native allocations stay pinned and later compiles fail.
+        """
+        if seen is None:
+            seen = set()
+        if value is None or isinstance(value, (str, bytes, int, float, bool, np.generic)):
+            return value
+        obj_id = id(value)
+        if obj_id in seen:
+            return value
+        seen.add(obj_id)
+        if isinstance(value, np.ndarray):
+            return np.array(value, copy=True) if not value.flags.owndata else value
+        if isinstance(value, dict):
+            for key, item in list(value.items()):
+                value[key] = self._copy_numpy_views(item, seen)
+            return value
+        if isinstance(value, list):
+            for idx, item in enumerate(value):
+                value[idx] = self._copy_numpy_views(item, seen)
+            return value
+        if isinstance(value, tuple):
+            return tuple(self._copy_numpy_views(item, seen) for item in value)
+        module_name = getattr(type(value), "__module__", "")
+        if module_name.startswith("mujoco") or type(value).__name__ in {"MjSim", "MjModel", "MjData"}:
+            return value
+        obj_dict = getattr(value, "__dict__", None)
+        if isinstance(obj_dict, dict):
+            for key, item in list(obj_dict.items()):
+                obj_dict[key] = self._copy_numpy_views(item, seen)
+        return value
+
+    def _release_sim_references(self):
+        """Drop robot references to the current sim so native MuJoCo memory can be freed."""
+        for robot in getattr(self, "robots", []) or []:
+            if robot is None:
+                continue
+            robot.sim = None
+            composite = getattr(robot, "composite_controller", None)
+            if composite is not None:
+                composite.sim = None
+                for controller in getattr(composite, "part_controllers", {}).values():
+                    if hasattr(controller, "sim"):
+                        controller.sim = None
+            part_cfg = getattr(robot, "part_controller_config", None)
+            if isinstance(part_cfg, dict):
+                for cfg in part_cfg.values():
+                    if isinstance(cfg, dict) and "sim" in cfg:
+                        cfg["sim"] = None
+            self._copy_numpy_views(robot)
+
+    def _release_robot_models(self):
+        """Drop compiled robot-only MuJoCo models held by each robot."""
+        for robot in getattr(self, "robots", []) or []:
+            if robot is None:
+                continue
+            robot_model = getattr(robot, "robot_model", None)
+            if robot_model is not None and hasattr(robot_model, "mujoco_model"):
+                robot_model.mujoco_model = None
+
+    def _restore_robot_models(self):
+        """Recompile robot-only MuJoCo models after close() released them."""
+        for robot in getattr(self, "robots", []) or []:
+            if robot is None:
+                continue
+            robot_model = getattr(robot, "robot_model", None)
+            if robot_model is not None and getattr(robot_model, "mujoco_model", None) is None:
+                robot_model.set_mujoco_model()
+
     def _destroy_sim(self):
         """
         Destroys the current MjSim instance if it exists
@@ -784,7 +923,15 @@ class MujocoEnv(metaclass=EnvMeta):
     def close(self):
         """Do any cleanup necessary here."""
         self._destroy_viewer()
+        self._release_sim_references()
         self._destroy_sim()
+        # Robot models compile a separate MuJoCo model that otherwise stays alive for as
+        # long as the Python env object exists, which can exhaust native allocations.
+        self._release_robot_models()
+        # Keep self.model and observables: reset_from_xml_string() calls close() and then
+        # rebuilds the simulator from XML without reloading the task model.
+        self._obs_cache = {}
+        gc.collect()
 
     @property
     def observation_modalities(self):

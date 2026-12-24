@@ -271,8 +271,9 @@ class Robot(object):
         self._load_controller()
 
         # Update base pos / ori references
-        self.base_pos = self.sim.data.get_body_xpos(self.robot_model.root_body)
-        self.base_ori = self.sim.data.get_body_xmat(self.robot_model.root_body).reshape((3, 3))
+        # Copy MuJoCo views so later sim.free() can release native mjData buffers.
+        self.base_pos = np.array(self.sim.data.get_body_xpos(self.robot_model.root_body), copy=True)
+        self.base_ori = np.array(self.sim.data.get_body_xmat(self.robot_model.root_body).reshape((3, 3)), copy=True)
 
         # Setup buffers to hold recent values
         self.recent_qpos = DeltaBuffer(dim=len(self.joint_indexes))
@@ -941,8 +942,8 @@ class Robot(object):
                 "qvel": self._ref_arm_joint_vel_indexes[start:end],
             }
             self.part_controller_config[arm]["actuator_range"] = (
-                self.torque_limits[0][start:end],
-                self.torque_limits[1][start:end],
+                np.array(self.torque_limits[0][start:end], copy=True),
+                np.array(self.torque_limits[1][start:end], copy=True),
             )
 
             # Only load urdf the first time this controller gets called
@@ -976,7 +977,10 @@ class Robot(object):
                 low = self.sim.model.actuator_ctrlrange[self._ref_joint_gripper_actuator_indexes[arm], 0]
                 high = self.sim.model.actuator_ctrlrange[self._ref_joint_gripper_actuator_indexes[arm], 1]
 
-                self.part_controller_config[gripper_name]["actuator_range"] = (low, high)
+                self.part_controller_config[gripper_name]["actuator_range"] = (
+                    np.array(low, copy=True),
+                    np.array(high, copy=True),
+                )
 
     def enable_parts(self, right=True, left=True):
         self._enabled_parts = {

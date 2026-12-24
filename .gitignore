@@ -126,3 +126,42 @@ MUJOCO_LOG.TXT
 
 # private demonstration files
 robosuite/models/assets/demonstrations_private
+
+# local virtual environments and secrets
+.venv/
+venv/
+ENV/
+.env
+.env.*
+*.pem
+*.key
+
+# caches and editor files
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+__pycache__/
+*.pyc
+.idea/
+.vscode/
+
+# MuJoCo dump files
+MJDATA.TXT
+MUJOCO_LOG.TXT
+mjmodel.mjb
+mjmodel.xml
+*.mjb
+
+# local Panda training artifacts, logs, and resume snapshots
+panda_runs/
+panda_motion_runs/
+PandaResume260/
+*.pkl
+*.zip
+!panda_example.npz
+live_*.csv
+train_*.csv
+example_*.csv
+evaluation_*.csv
+validation.csv
+current.txt

@@ -24,7 +24,7 @@ from robosuite.wrappers import Wrapper
 
 
 class GymWrapper(Wrapper, gym.Env):
-    metadata = None
+    metadata = {"render_modes": []}
     render_mode = None
     """
     Initializes the Gym wrapper. Mimics many of the required functionalities of the Wrapper class
@@ -67,6 +67,7 @@ class GymWrapper(Wrapper, gym.Env):
 
         # Gym specific attributes
         self.env.spec = None
+        self._np_random = getattr(self.env, "rng", np.random.default_rng())
 
         # set up observation and action spaces
         obs = self.env.reset()
@@ -128,14 +129,28 @@ class GymWrapper(Wrapper, gym.Env):
         """
         Extends env reset method to return observation instead of normal OrderedDict and optionally resets seed
 
+        Args:
+            seed (None or int): If provided, reseeds NumPy's global RNG and the wrapped
+                environment RNG in place before resetting. None continues the current stream.
+            options (dict): Unused, present for compatibility with gym.
+
         Returns:
             2-tuple:
                 - (np.array) observations from the environment
                 - (dict) an empty dictionary, as part of the standard return format
         """
         if seed is not None:
-            if isinstance(seed, int):
+            if isinstance(seed, (int, np.integer)):
+                seed = int(seed)
                 np.random.seed(seed)
+                gym.Env.reset(self, seed=seed)
+                # Reseed in place so placement samplers keep using the environment RNG.
+                if hasattr(self.env, "reseed"):
+                    self.env.reseed(seed)
+                else:
+                    rng = self.env.rng
+                    rng.bit_generator.state = type(rng.bit_generator)(seed).state
+                self._np_random = self.env.rng
             else:
                 raise TypeError("Seed must be an integer type!")
         ob_dict = self.env.reset()

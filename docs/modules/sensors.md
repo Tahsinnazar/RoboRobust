@@ -30,4 +30,27 @@ For more information on the vision ground-truth sensors supported, please see th
 
 Note that for memory efficiency the `image-state` is not returned by default (this can be toggled in `robosuite/macros.py`).
 
-Observables can also be used to model sensor corruption and delay, and refer the reader to the [Sensor Randomization](../algorithms/sim2real.html#sensors) section for additional information.
+#### Image Corrupters
+
+Besides the scalar and vector corrupters (`create_deterministic_corrupter`, `create_uniform_noise_corrupter`, `create_gaussian_noise_corrupter`), robosuite provides camera corrupters that keep image shape and dtype:
+
+- `create_gaussian_image_corrupter`: additive Gaussian noise that preserves `uint8` images
+- `create_salt_and_pepper_corrupter`: impulse noise
+- `create_occlusion_corrupter`: partial or persistent rectangular occlusion
+- `create_motion_blur_corrupter`: linear motion blur
+- `create_low_light_corrupter`: reduced exposure
+- `create_jpeg_corrupter`: JPEG recompression with RGB/BGR conversion
+- `create_image_corrupter`: composite pipeline with severity levels 1-5 and optional temporal consistency
+
+Each camera can use an independent RNG from `env.get_camera_rng(camera_name)`. Attach a full pipeline with:
+
+```python
+env.set_camera_corruption(
+    corruptions=["gaussian_noise", "occlusion", "jpeg"],
+    severity=3,
+    temporal=True,
+    persistent_occlusion=True,
+)
+```
+
+Pass `corruptions=None` to restore the original uncorrupted images. Observables can also be used to model sensor corruption and delay; see the [Sensor Randomization](../algorithms/sim2real.html#sensors) section for additional information.

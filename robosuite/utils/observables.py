@@ -1,5 +1,15 @@
 import numpy as np
 
+from robosuite.utils.image_corruptions import (  # noqa: F401
+    create_gaussian_image_corrupter,
+    create_image_corrupter,
+    create_jpeg_corrupter,
+    create_low_light_corrupter,
+    create_motion_blur_corrupter,
+    create_occlusion_corrupter,
+    create_salt_and_pepper_corrupter,
+)
+
 
 def sensor(modality):
     """
@@ -260,11 +270,15 @@ class Observable:
 
     def reset(self):
         """
-        Resets this observable's internal values (but does not reset its sensor, corrupter, delayer, or filter)
+        Resets this observable's internal values (but does not replace its sensor, corrupter, delayer, or filter).
+        Stateful corrupters that expose ``reset()`` are reset so temporally persistent
+        camera corruptions start a new episode cleanly.
         """
         self._time_since_last_sample = 0.0
         self._current_delay = self._delayer()
         self._current_observed_value = 0 if self._is_number else np.zeros(self._data_shape)
+        if hasattr(self._corrupter, "reset"):
+            self._corrupter.reset()
 
     def is_enabled(self):
         """
