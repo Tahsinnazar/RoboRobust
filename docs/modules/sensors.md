@@ -42,7 +42,11 @@ Besides the scalar and vector corrupters (`create_deterministic_corrupter`, `cre
 - `create_jpeg_corrupter`: JPEG recompression with RGB/BGR conversion
 - `create_image_corrupter`: composite pipeline with severity levels 1-5 and optional temporal consistency
 
-Each camera can use an independent RNG from `env.get_camera_rng(camera_name)`. Attach a full pipeline with:
+Each camera can use an independent RNG from `env.get_camera_rng(camera_name)`.
+Those camera streams are derived deterministically from the environment seed
+and a stable hash of the camera name, so they agree across processes regardless
+of `PYTHONHASHSEED` and never consume draws from the physics RNG. Attach a full
+pipeline with:
 
 ```python
 env.set_camera_corruption(
@@ -50,7 +54,35 @@ env.set_camera_corruption(
     severity=3,
     temporal=True,
     persistent_occlusion=True,
+    cameras="agentview",  # str or sequence of camera / <camera>_image names
 )
 ```
 
-Pass `corruptions=None` to restore the original uncorrupted images. Observables can also be used to model sensor corruption and delay; see the [Sensor Randomization](../algorithms/sim2real.html#sensors) section for additional information.
+Corruptions are applied inside each camera's `Observable`, after rendering and
+before any concatenated vision state is built. Every corrupter copies its input,
+preserves the image shape and dtype, and leaves the source array unchanged.
+Severity levels are 1-5 (ImageNet-C style, increasing severity). With
+`temporal=True`, random corruption parameters (including the Gaussian noise
+field, salt-and-pepper mask, motion-blur angle, and occlusion patches) stay
+fixed until the observable is reset; `persistent_occlusion=True` freezes
+occlusion patches even when `temporal=False`. Resetting the environment or
+calling `env.reset(seed=...)` clears temporal caches; reseeding also restarts the
+per-camera RNG stream. Pass `corruptions=None` to restore the original
+uncorrupted images.
+
+#### Reproducible Seeding
+
+`suite.make(..., seed=...)` seeds the environment RNG, object-size sampling, and
+placement samplers. When `seed=None`, the environment draws its initial seed
+from NumPy's global RNG, so `np.random.seed(...)` before `make()` is reproducible
+across fresh interpreter processes. Pass `seed` to `env.reset(seed=...)` (or
+`GymWrapper.reset(seed=...)`) to reseed in place before an episode; existing
+placement samplers keep referencing the same RNG object. `GymWrapper.reset`
+does not mutate NumPy's global RNG. All remaining unseeded fallbacks (for
+example `get_size`, `UniformRandomSampler`, `WipeArena`, `HammerObject`,
+`Robot.reset`, and `create_image_corrupter`) also derive their generator from
+NumPy's global RNG unless an explicit seed or generator is supplied.
+
+Observables can also be used to model sensor corruption and delay; see the
+[Sensor Randomization](../algorithms/sim2real.html#sensors) section for
+additional information.

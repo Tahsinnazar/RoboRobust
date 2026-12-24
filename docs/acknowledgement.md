@@ -12,3 +12,5 @@
 - [Zhenyu Jiang](https://zhenyujiang.me/), [Yuqi Xie](https://xieleo5.github.io/), [You Liang Tan](https://youliangtan.github.io/), (robosuite v1.5)
 
 We wholeheartedly welcome the community to contribute to our project through issues and pull requests. New contributors will be added to the list above.
+
+The research extension in this repository (visual robustness, reproducible seeding, and the Panda manipulation experiments) was developed by **Muhammad Tahseen Nazar** (BS Artificial Intelligence, FAST-NUCES, Multan Campus) on top of robosuite. The original robosuite license and credits remain unchanged in `LICENSE` and `AUTHORS`.

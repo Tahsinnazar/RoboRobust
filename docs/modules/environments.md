@@ -184,6 +184,30 @@ Every environment owns its own `MJCF` model that sets up the MuJoCo physics simu
 
 Each `Task` class instance owns an `Arena` model, a list of `RobotModel` instances, and a list of `ObjectModel` instances. These are **robosuite** classes that introduce a useful abstraction in order to make designing scenes in MuJoCo easy. Every `Arena` is based off of an xml that defines the workspace (for example, table or bins) and camera locations. Every `RobotModel` is a MuJoCo model of representing an arbitrary robot (for `ManipulationModel`s, this represent armed robots, e.g. Sawyer, Panda, etc.). Every `ObjectModel` corresponds to a physical object loaded into the simulation (e.g. cube, pot with handles, etc.).
 
+## Seeding and Reproducibility
+
+`MujocoEnv` accepts a `seed` argument at construction time and uses a dedicated
+`numpy.random.Generator` (`env.rng`) for object-size sampling, placement
+samplers, robot initialization noise, and other environment randomization. When
+`seed=None`, a seed is drawn from NumPy's global RNG, so calling
+`np.random.seed(...)` before `suite.make(...)` reproduces model construction and
+resets across fresh processes. Explicit seeds make construction and reset
+sequences reproducible without touching the global RNG.
+
+Each camera has an independent RNG stream available through
+`env.get_camera_rng(camera_name)`, derived from the environment seed and a
+stable hash of the camera name (independent of `PYTHONHASHSEED`). Call
+`env.reset(seed=...)` or `env.reseed(seed)` to reseed the environment and camera
+streams in place; existing placement samplers retain their reference to
+`env.rng`. `GymWrapper.reset(seed=...)` synchronizes the wrapped environment and
+Gymnasium state without mutating NumPy's global RNG, and works with vectorized
+wrappers such as `gymnasium.vector.SyncVectorEnv`.
+
+Environments release native MuJoCo references and compiled robot models on
+`close()` and before hard resets to avoid native memory leaks. Helper objects
+that do not receive an explicit RNG draw a deterministic seed from NumPy's
+global RNG instead of using OS entropy.
+
 ## Task Descriptions
 
 While **robosuite** can support environments from different robotic domains, the current release focuses is on manipulation environments (`ManipulationEnv`), We provide a brief description of each environment below. For benchmarking results on these standardized environments, please check out the [Benchmarking](../algorithms/benchmarking) page.

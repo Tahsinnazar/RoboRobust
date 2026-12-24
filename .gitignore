@@ -165,3 +165,6 @@ example_*.csv
 evaluation_*.csv
 validation.csv
 current.txt
+
+# local diagnostic scratch
+_inspect_results.py
