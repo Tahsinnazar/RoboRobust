@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 
 import robosuite as suite
+from robosuite.utils.observables import NO_CORRUPTION
 
 
 def _make_env(seed=0):
@@ -60,3 +61,34 @@ def test_camera_corruption_reproducible_for_same_seed():
         finally:
             env.close()
     np.testing.assert_array_equal(images[0], images[1])
+
+
+def test_camera_selection_accepts_string_and_reset_seed_replays_corruption():
+    env = _make_env(seed=9)
+    try:
+        env.reset()
+        env.set_camera_corruption(
+            ["gaussian_noise", "occlusion"], severity=2, temporal=True, cameras="agentview"
+        )
+        first = env.reset(seed=44)["agentview_image"].copy()
+        second = env.reset(seed=44)["agentview_image"].copy()
+        np.testing.assert_array_equal(first, second)
+        env.set_camera_corruption(None, cameras="agentview_image")
+        clean = env.reset(seed=44)["agentview_image"].copy()
+        assert not np.array_equal(first, clean)
+    finally:
+        env.close()
+
+
+def test_unknown_or_unselected_camera_does_not_corrupt_agentview():
+    env = _make_env(seed=3)
+    try:
+        env.reset()
+        corrupter = env._observables["agentview_image"]._corrupter
+        assert corrupter is NO_CORRUPTION
+        env.set_camera_corruption(["gaussian_noise"], severity=3, cameras="nonexistent")
+        assert env._observables["agentview_image"]._corrupter is corrupter
+        env.set_camera_corruption(["gaussian_noise"], severity=3, cameras=["other_camera"])
+        assert env._observables["agentview_image"]._corrupter is corrupter
+    finally:
+        env.close()

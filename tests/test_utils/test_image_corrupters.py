@@ -86,6 +86,83 @@ def test_jpeg_quality_and_channel_order():
     assert out[..., 0].mean() > 180 and out[..., 2].mean() < 20
 
 
+@pytest.mark.parametrize("shape", [(32, 32), (32, 32, 1)])
+def test_jpeg_supports_grayscale_shapes(shape):
+    rng = np.random.default_rng(7)
+    gray = rng.integers(0, 256, shape, dtype=np.uint8)
+    out = create_jpeg_corrupter(60)(gray)
+    assert out.shape == shape and out.dtype == np.uint8
+    assert not np.array_equal(out, gray)
+
+
+def test_temporal_consistency_for_every_random_corruption():
+    img = _gradient_image()
+    builders = [
+        lambda temporal: create_gaussian_image_corrupter(severity=3, seed=4, temporal=temporal),
+        lambda temporal: create_salt_and_pepper_corrupter(severity=3, seed=4, temporal=temporal),
+        lambda temporal: create_occlusion_corrupter(severity=3, seed=4, temporal=temporal),
+        lambda temporal: create_motion_blur_corrupter(severity=3, seed=4, temporal=temporal),
+        lambda temporal: create_jpeg_corrupter(quality=30, max_quality=80, seed=4, temporal=temporal),
+    ]
+    for build in builders:
+        temporal = build(True)
+        first, second = temporal(img), temporal(img)
+        assert np.array_equal(first, second)
+        temporal.reset()
+        assert not np.array_equal(first, temporal(img))
+
+        changing = build(False)
+        a, b = changing(img), changing(img)
+        assert not np.array_equal(a, b)
+
+
+def test_temporal_composite_freezes_every_stage():
+    img = _gradient_image()
+    names = [
+        "gaussian_noise",
+        "salt_pepper",
+        "occlusion",
+        "motion_blur",
+        "low_light",
+        "jpeg",
+    ]
+    frozen = create_image_corrupter(names, severity=3, seed=12, temporal=True)
+    a, b = frozen(img), frozen(img)
+    assert np.array_equal(a, b)
+    frozen.reset()
+    assert not np.array_equal(a, frozen(img))
+
+    fresh = create_image_corrupter(names, severity=3, seed=12, temporal=False)
+    assert not np.array_equal(fresh(img), fresh(img))
+
+
+def test_persistent_occlusion_without_temporal_flag():
+    img = _gradient_image()
+    corrupter = create_image_corrupter(
+        ["occlusion"], severity=3, seed=5, temporal=False, persistent_occlusion=True
+    )
+    first, second = corrupter(img), corrupter(img)
+    assert np.array_equal(first, second)
+    corrupter.reset()
+    assert not np.array_equal(first, corrupter(img))
+
+
+def test_unseeded_composite_follows_global_numpy_seed():
+    img = _gradient_image()
+    np.random.seed(321)
+    first = create_image_corrupter(["gaussian_noise", "occlusion"], severity=2, temporal=False)
+    np.random.seed(321)
+    second = create_image_corrupter(["gaussian_noise", "occlusion"], severity=2, temporal=False)
+    np.testing.assert_array_equal(first(img), second(img))
+
+
+def test_rejects_rng_and_seed_together():
+    with pytest.raises(ValueError):
+        create_image_corrupter(
+            ["gaussian_noise"], rng=np.random.default_rng(1), seed=2
+        )
+
+
 def test_severity_pipeline_is_reproducible_and_temporal():
     img = _gradient_image()
     first = create_image_corrupter(["occlusion", "low_light", "jpeg"], severity=2, seed=11, temporal=True)
@@ -128,7 +205,8 @@ def test_corrupter_in_observable_pipeline():
 
 
 def test_rejects_invalid_severity_and_jpeg_input():
-    with pytest.raises(ValueError):
-        create_image_corrupter("gaussian_noise", severity=0)
+    for invalid in (0, 6, True, 3.0):
+        with pytest.raises(ValueError):
+            create_image_corrupter("gaussian_noise", severity=invalid)
     with pytest.raises(ValueError):
         create_jpeg_corrupter(50)(_gradient_image().astype(np.float32))

@@ -647,17 +647,27 @@ class RobotEnv(MujocoEnv):
                 ``robosuite.utils.image_corruptions.SUPPORTED_CORRUPTIONS``.
                 ``None`` restores the default uncorrupted camera stream.
             severity (int): Shared severity in ``{1, 2, 3, 4, 5}``.
-            temporal (bool): Keep scene-level corruption parameters fixed until reset.
-            persistent_occlusion (bool): Keep occlusion patches fixed until reset.
-            cameras (None or sequence of str): Camera names or ``*_image`` observable names.
-                Defaults to every camera currently providing RGB observations.
+            temporal (bool): Keep random corruption parameters fixed until reset
+                (this also freezes occlusion patches).
+            persistent_occlusion (bool): Keep occlusion patches fixed until reset even
+                when ``temporal=False``.
+            cameras (None or str or sequence of str): Camera names or ``*_image``
+                observable names. A single string is accepted. Defaults to every camera
+                currently providing RGB observations. Aggregate ``image-state`` and
+                multi-image observables are composed from the per-camera outputs, so
+                corruption is applied at the ``<camera>_image`` observable.
         """
         from robosuite.utils.image_corruptions import create_image_corrupter
 
         if not self.use_camera_obs:
             return
 
-        selected = None if cameras is None else set(cameras)
+        if cameras is None:
+            selected = None
+        elif isinstance(cameras, str):
+            selected = {cameras}
+        else:
+            selected = set(cameras)
         for cam_name in self.camera_names:
             obs_name = "{}_image".format(cam_name)
             if selected is not None and cam_name not in selected and obs_name not in selected:

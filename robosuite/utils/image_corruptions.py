@@ -14,6 +14,8 @@ from copy import deepcopy
 
 import numpy as np
 
+from robosuite.utils.random_utils import resolve_rng
+
 # ImageNet-C inspired severity tables. Index 0 is unused so severity maps 1-5.
 _SEVERITY = {
     "gaussian_noise": (None, 0.04, 0.08, 0.12, 0.18, 0.26),
@@ -28,7 +30,11 @@ SUPPORTED_CORRUPTIONS = tuple(_SEVERITY.keys())
 
 
 def _validate_severity(severity):
-    if severity not in (1, 2, 3, 4, 5):
+    if (
+        isinstance(severity, bool)
+        or not isinstance(severity, (int, np.integer))
+        or int(severity) not in (1, 2, 3, 4, 5)
+    ):
         raise ValueError("severity must be an integer in {1, 2, 3, 4, 5}")
     return int(severity)
 
@@ -116,7 +122,13 @@ class ImageCorrupter:
 
 
 class GaussianNoiseCorrupter(ImageCorrupter):
-    """Additive Gaussian noise that preserves image dtype."""
+    """
+    Additive Gaussian noise that preserves image dtype.
+
+    With ``temporal=True``, the sampled noise field is cached (keyed by image
+    shape) and reused until :meth:`reset`, producing a temporally consistent
+    pixel-noise pattern. With ``temporal=False`` fresh noise is drawn each call.
+    """
 
     def __init__(self, std, mean=0.0, rng=None, seed=None, temporal=False):
         super().__init__(rng=rng, seed=seed, temporal=temporal)
@@ -127,7 +139,12 @@ class GaussianNoiseCorrupter(ImageCorrupter):
 
     def apply(self, img):
         work, scale = _as_float01(img)
-        noise = self.random.normal(self.mean, self.std, size=work.shape)
+        if self.temporal and self._cached is not None and self._cached.shape == work.shape:
+            noise = self._cached
+        else:
+            noise = self.random.normal(self.mean, self.std, size=work.shape)
+            if self.temporal:
+                self._cached = noise
         work = work + noise
         if scale is not None:
             return work * scale
@@ -218,12 +235,13 @@ class OcclusionCorrupter(ImageCorrupter):
 
     def apply(self, img):
         height, width = img.shape[:2]
-        if self.temporal and self._cached is not None:
-            patches = self._cached
+        size = (height, width)
+        if self.temporal and self._cached is not None and self._cached[0] == size:
+            patches = self._cached[1]
         else:
             patches = self._sample_patches(height, width)
             if self.temporal:
-                self._cached = patches
+                self._cached = (size, patches)
         out = img
         for top, left, patch_h, patch_w in patches:
             out[top : top + patch_h, left : left + patch_w] = self.fill
@@ -460,8 +478,11 @@ def create_image_corrupter(
         severity (int): Shared severity in ``{1, 2, 3, 4, 5}``.
         rng (np.random.Generator): Optional independent RNG.
         seed (int): Optional seed used when ``rng`` is None.
-        temporal (bool): Keep scene-level corruption parameters fixed until reset.
-        persistent_occlusion (bool): Keep occlusion patches fixed until reset.
+        temporal (bool): Keep all random corruption parameters fixed until reset,
+            including Gaussian noise fields, blur angles, JPEG quality draws, and
+            occlusion patches.
+        persistent_occlusion (bool): Keep occlusion patches fixed until reset even
+            when ``temporal=False``.
 
     Returns:
         CompositeImageCorrupter: callable corrupter
@@ -474,12 +495,14 @@ def create_image_corrupter(
         raise ValueError("Unsupported corruptions: {}".format(", ".join(unknown)))
 
     # Share one generator so in-place reseeding of a camera RNG remains valid.
-    parent = rng if rng is not None else np.random.default_rng(seed)
+    # When neither rng nor seed is supplied, draw a seed from NumPy's global RNG
+    # so np.random.seed(...) makes pipeline construction reproducible.
+    parent = resolve_rng(rng=rng, seed=seed)
 
     built = []
     for name in corruptions:
         if name == "gaussian_noise":
-            built.append(create_gaussian_image_corrupter(severity=severity, rng=parent, temporal=False))
+            built.append(create_gaussian_image_corrupter(severity=severity, rng=parent, temporal=temporal))
         elif name == "salt_pepper":
             built.append(create_salt_and_pepper_corrupter(severity=severity, rng=parent, temporal=temporal))
         elif name == "occlusion":
